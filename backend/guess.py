@@ -1,12 +1,3 @@
-"""
-guess.py - picks example inputs for a function when the Arguments box is empty.
-
-For each parameter it checks, in this order:
-  1. The type hint        def f(nums: List[int])        -> list of numbers
-  2. Its name              nums, s, grid, root, head, graph ...
-  3. How it's used         x.left / x.next / x[r][c] / x.lower()
-"""
-
 import ast
 
 # Example values for each kind of input (written as Python, like the Arguments box)
@@ -17,10 +8,8 @@ EXAMPLES = {
     "string2": "'carrace'",
     "words": "['eat', 'tea', 'tan', 'ate', 'nat', 'bat']",
     "grid": "[[1, 1, 0, 0], [1, 0, 0, 1], [0, 0, 1, 1]]",
-    "grid_str": "[['1', '1', '0', '0'], ['1', '0', '0', '1'], ['0', '0', '1', '1']]",
     "tree": "build_tree([4, 2, 7, 1, 3, 6, 9])",
     "linked": "build_list([1, 2, 3, 4, 5])",
-    "linked_lists": "[build_list([1, 4, 5]), build_list([1, 3, 4]), build_list([2, 6])]",
     "graph": '{"A": ["B", "C"], "B": ["A", "D"], "C": ["A", "D"], "D": ["B", "C"]}',
     "edges": "[[0, 1], [1, 2], [2, 3], [3, 0]]",
     "intervals": "[[1, 3], [2, 6], [8, 10], [15, 18]]",
@@ -54,15 +43,11 @@ LIST_METHODS = {"append", "pop", "sort", "extend", "insert", "remove", "reverse"
 def kind_from_hint(annotation):
     if annotation is None:
         return None
-    hint = ast.unparse(annotation).lower().replace(" ", "").strip("'\"")
-    if "listnode" in hint and hint.startswith("list["):
-        return "linked_lists"  # List[Optional[ListNode]], like merge k sorted lists
+    hint = ast.unparse(annotation).lower().replace(" ", "")
     if "treenode" in hint:
         return "tree"
     if "listnode" in hint:
         return "linked"
-    if "list[list[str" in hint:
-        return "grid_str"
     if "list[list" in hint:
         return "grid"
     if "list[str" in hint:
@@ -126,19 +111,6 @@ def kind_from_usage(name, body):
     return None
 
 
-def compares_to_text(name, body):
-    """True if the code does things like grid[r][c] == '1' (cells hold strings)."""
-    for node in ast.walk(body):
-        if isinstance(node, ast.Compare):
-            parts = [node.left, *node.comparators]
-            uses_param = any(isinstance(p, ast.Subscript) and name in {n.id for n in ast.walk(p) if isinstance(n, ast.Name)}
-                             for p in parts)
-            has_text = any(isinstance(p, ast.Constant) and isinstance(p.value, str) for p in parts)
-            if uses_param and has_text:
-                return True
-    return False
-
-
 def kind_from_name(name):
     lowered = name.lower()
     for kind, names in NAMES.items():
@@ -147,38 +119,20 @@ def kind_from_name(name):
     return None
 
 
-def param_kinds(func_def, params=None):
-    """{"nums": "numbers", "root": "tree", ...} for the function's parameters."""
-    if params is None:
-        params = [a for a in func_def.args.args if a.arg != "self"]
-    kinds = {}
-    for p in params:
-        by_name = kind_from_name(p.arg)
-        # intervals and edges are List[List[int]] too, but they need their own example
-        if by_name in ("intervals", "edges"):
-            kinds[p.arg] = by_name
-            continue
-        kinds[p.arg] = (
-            kind_from_hint(p.annotation)
-            or by_name
-            or kind_from_usage(p.arg, func_def)
-            or "int"
-        )
-        if kinds[p.arg] == "grid" and compares_to_text(p.arg, func_def):
-            kinds[p.arg] = "grid_str"
-    return kinds
-
-
 def guess_args(func_def, func_name):
     """Returns the arguments as Python text, e.g. "[5, 2, 8, 1, 9, 3], 10"."""
-    # Parameters with a default value (like low=0) are left alone
-    all_params = func_def.args.args
-    required = all_params[:len(all_params) - len(func_def.args.defaults)]
-    params = [a for a in required if a.arg != "self"]
+    params = [a for a in func_def.args.args if a.arg != "self"]
     if not params:
         return ""
 
-    kinds = param_kinds(func_def, params)
+    kinds = {}
+    for p in params:
+        kinds[p.arg] = (
+            kind_from_hint(p.annotation)
+            or kind_from_name(p.arg)
+            or kind_from_usage(p.arg, func_def)
+            or "int"
+        )
 
     # Searching code (binary search) needs a sorted list
     names_in_body = {n.id for n in ast.walk(func_def) if isinstance(n, ast.Name)}
